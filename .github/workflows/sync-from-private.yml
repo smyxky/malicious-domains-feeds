@@ -1,0 +1,48 @@
+name: Sync from Private Repo
+
+on:
+  schedule:
+    # 每天 UTC 6:30 执行（比主仓库晚30分钟，确保数据已生成）
+    - cron: '30 6 * * *'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout public feed repo
+      uses: actions/checkout@v4
+      
+    - name: Fetch latest feed from private repo
+      run: |
+        # 从私有仓库下载最新的 top30-daily.txt
+        curl -sL \
+          -H "Authorization: token ${{ secrets.PRIVATE_REPO_TOKEN }}" \
+          -H "Accept: application/vnd.github.v3.raw" \
+          "https://api.github.com/repos/smyxky/malicious-domains-db/contents/feeds/top30-daily.txt?ref=main" \
+          -o top30-daily.txt.new
+        
+        # 检查是否下载成功
+        if [ -s top30-daily.txt.new ]; then
+          mv top30-daily.txt.new top30-daily.txt
+          echo "✅ Feed updated successfully"
+        else
+          echo "⚠️ Failed to fetch feed"
+          exit 1
+        fi
+        
+    - name: Commit and push
+      run: |
+        git config --local user.email "action@github.com"
+        git config --local user.name "GitHub Action"
+        
+        git add top30-daily.txt
+        
+        if git diff --cached --quiet; then
+          echo "No changes to commit"
+          exit 0
+        fi
+        
+        DATE=$(date +%Y-%m-%d)
+        git commit -m "chore: sync daily top 30 for $DATE [skip ci]"
+        git push
